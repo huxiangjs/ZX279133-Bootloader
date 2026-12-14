@@ -84,10 +84,6 @@ SPL 按固定 offset `0x36000`/`0x1e0000` 读取 proper/BL31
 sudo apt install gcc-aarch64-linux-gnu device-tree-compiler python3 make git u-boot-tools
 ```
 
-> TF-A 子模块的 `contrib/` 子模块**已移除**(原因与上游 URL 见
-> `ZX279133-TF-A/contrib/README.md`)——本平台的构建使用宿主工具链与系统
-> `dtc`,不引用其中任何库。因此递归子模块更新是安全的(TF-A 内为空操作)。
-
 ---
 
 ## 构建

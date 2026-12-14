@@ -88,12 +88,6 @@ Install the prerequisites (Ubuntu/Debian):
 sudo apt install gcc-aarch64-linux-gnu device-tree-compiler python3 make git u-boot-tools
 ```
 
-> The TF-A `contrib/` submodules have been **removed** from the TF-A
-> submodule (see `ZX279133-TF-A/contrib/README.md` for the reason and the
-> upstream URLs) — this platform's build uses the host toolchain and the
-> system `dtc` and references none of them. Recursive submodule updates are
-> therefore safe (a no-op inside TF-A).
-
 ---
 
 ## Building
