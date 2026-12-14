@@ -1,0 +1,6 @@
+[submodule "ZX279133-U-Boot"]
+	path = ZX279133-U-Boot
+	url = https://github.com/huxiangjs/ZX279133-U-Boot.git
+[submodule "ZX279133-TF-A"]
+	path = ZX279133-TF-A
+	url = https://github.com/huxiangjs/ZX279133-TF-A.git
