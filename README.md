@@ -50,8 +50,8 @@ boot0  →  U-Boot SPL  →  BL31 (TF-A, EL3)  →  U-Boot proper (EL2)  →  ke
 |---|---|---|---|---|
 | `0x00000` | boot0 (first stage) | 128 KiB (fixed) | 128 KiB | — (runs from NAND-mapped) |
 | `0x20000` | U-Boot SPL | 88 KiB | ~85.6 KiB | `0x88000000` (runs in place) |
-| `0x36000` | U-Boot proper | 1.63 MiB | ~670 KiB | `0x89000000` (PIE — see note) |
-| `0x1d8000` | NAND environment | 32 KiB (fixed) | — | — (read/written by U-Boot) |
+| `0x36000` | U-Boot proper | 1.54 MiB | ~670 KiB | `0x89000000` (PIE — see note) |
+| `0x1c0000` | NAND environment | 32 KiB (fixed, erase-block aligned) | — | — (read/written by U-Boot) |
 | `0x1e0000` | BL31 (TF-A) | 128 KiB | ~32 KiB | `0x9ff70000` (runs in place, EL3) |
 
 > **U-Boot proper relocates itself.** `0x89000000` is only the temporary load
@@ -195,7 +195,11 @@ Notes:
   `whole=0, boot=1, kernel=2, dtb=3, root=4` (same as the U-Boot `mtdparts`).
   If the kernel DTB orders them differently, renumber the `root=` node.
 - The NAND environment occupies a fixed **32 KiB slot** inside the `boot`
-  partition (`0x1d8000`–`0x1e0000`, just before the BL31 slot). Flashing
+  partition (`0x1c0000`–`0x1e0000`, just before the BL31 slot). The slot is
+  **erase-block aligned** (0x20000): `saveenv` erases one full block from
+  `0x1c0000`, and `nand_erase_opts()` rejects any non-block-aligned offset —
+  the old `0x1d8000` value failed saveenv with "Attempt to erase non
+  block-aligned data" (board-measured). Flashing
   `bootloader.bin` leaves that slot erased, so a freshly flashed board
   automatically uses the **built-in production defaults** (no `env default -a -f`
   needed).

@@ -22,18 +22,26 @@ Layout (BL31 chain — see README.md / arch/arm/mach-zx279133/spl.c):
   [0x20000 - 0x36000]   U-Boot SPL (ZX279133-U-Boot/spl/u-boot-spl.bin),
                         linked at SPL_TEXT_BASE 0x88000000, run there by boot0.
                         88 KiB slot.
-  [0x36000 - 0x1d7fff]  U-Boot proper (ZX279133-U-Boot/u-boot.bin), loaded by
+  [0x36000 - 0x1bffff]  U-Boot proper (ZX279133-U-Boot/u-boot.bin), loaded by
                         the SPL to DDR 0x89000000 (CONFIG_SYS_LOAD_ADDR).  The
                         proper is a PIE image: 0x89000000 is only a temporary
                         landing spot (clear of the SPL at 0x88000000); the
                         proper relocates itself to the top of DDR at runtime
                         (~0x9fe9e000, just below the BL31 window).  ~670 KiB;
                         the rest of the 1.63 MiB slot is zero pad.
-  [0x1d8000 - 0x1dffff] NAND environment — a fixed 32 KiB slot
-                        (CONFIG_ENV_OFFSET=0x1d8000 / CONFIG_ENV_SIZE=0x8000 in
-                        the U-Boot defconfig).  Left erased (zero) here, so a
-                        freshly flashed board falls back to the built-in default
-                        environment; U-Boot saveenv writes it at runtime.
+  [0x1c0000 - 0x1d7fff] NAND environment — a fixed 32 KiB slot
+                        (CONFIG_ENV_OFFSET=0x1c0000 / CONFIG_ENV_SIZE=0x8000 in
+                        the U-Boot defconfig).  The slot is ERASE-BLOCK ALIGNED
+                        (erasesize 0x20000): U-Boot saveenv erases ENV_RANGE
+                        (0x8000) starting at 0x1c0000 — nand_erase_opts()
+                        rejects any non-block-aligned offset ("Attempt to erase
+                        non block-aligned data"), which is why the env cannot
+                        sit at 0x1d8000 (the old value; 0x1d8000 % 0x20000 =
+                        0x18000).  Left erased (zero) here, so a freshly
+                        flashed board falls back to the built-in default
+                        environment; U-Boot saveenv writes it at runtime.  The
+                        erase reaches 0x1c0000 + 0x20000 = 0x1e0000, exactly
+                        up to the BL31 slot start — no overlap.
   [0x1e0000 - 0x1fffff] BL31 (ZX279133-TF-A/build/zx279133/release/bl31.bin),
                         loaded by the SPL to DDR 0x9ff70000 (the top 576 KiB
                         slot, preserved across kernel boot).  128 KiB slot.
@@ -41,7 +49,7 @@ Layout (BL31 chain — see README.md / arch/arm/mach-zx279133/spl.c):
 The SPL reads proper/BL31 at the fixed NAND offsets 0x36000/0x1e0000
 (arch/arm/mach-zx279133/spl.c: SPL_NAND_OFF_PROPER / SPL_NAND_OFF_BL31) — keep
 the two in sync.  The slots are sized so everything fits in the 2 MiB boot
-partition: SPL <= 0x16000 (88 KiB), proper <= 0x1a2000 (1.63 MiB), env = 0x8000
+partition: SPL <= 0x16000 (88 KiB), proper <= 0x18a000 (1.54 MiB), env = 0x8000
 (32 KiB), BL31 <= 0x20000 (128 KiB).
 
 Usage: assemble_image.py <output.bin> [--spl SPL.bin] [--bl31 BL31.bin]
@@ -67,9 +75,15 @@ PROPER_DEFAULT = os.path.join(ROOT, "ZX279133-U-Boot", "u-boot.bin")
 
 STAGE1 = 0x20000          # boot0 size / SPL NAND offset
 PROPER_OFF = 0x36000      # SPL slot end (SPL <= 0x16000 = 88 KiB)
-ENV_OFF = 0x1d8000        # proper slot end (proper <= 0x1a2000); env slot start
-BL31_OFF = 0x1e0000       # env slot end (env = 0x8000 = 32 KiB); BL31 slot start
+ERASESIZE = 0x20000       # SPI-NAND erase block size (GD5F2GM7UE)
+ENV_OFF = 0x1c0000        # proper slot end (proper <= 0x18a000); env slot start
+BL31_OFF = 0x1e0000       # env erase end (0x1c0000 + 0x20000); BL31 slot start
 IMGSZ = 0x200000          # 2 MiB boot partition
+
+assert ENV_OFF % ERASESIZE == 0, \
+    "ENV_OFF must be erase-block aligned (saveenv erases a full block)"
+assert BL31_OFF >= ENV_OFF + ERASESIZE, \
+    "BL31 slot must start at or after the env erase end"
 
 # boot0 header size field the bootrom acts on.  Stock 0x0000a000 makes the
 # bootrom reject the phase-2 image ("code size bigger than 102KB! stop");

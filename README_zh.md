@@ -49,8 +49,8 @@ boot0  →  U-Boot SPL  →  BL31 (TF-A, EL3)  →  U-Boot proper (EL2)  →  ke
 |---|---|---|---|---|
 | `0x00000` | boot0(first stage) | 128 KiB(固定) | 128 KiB | —(NAND 映射执行) |
 | `0x20000` | U-Boot SPL | 88 KiB | ~85.6 KiB | `0x88000000`(原地执行) |
-| `0x36000` | U-Boot proper | 1.63 MiB | ~670 KiB | `0x89000000`(PIE — 见下注) |
-| `0x1d8000` | NAND 环境 | 32 KiB(固定) | — | —(U-Boot 读写) |
+| `0x36000` | U-Boot proper | 1.54 MiB | ~670 KiB | `0x89000000`(PIE — 见下注) |
+| `0x1c0000` | NAND 环境 | 32 KiB(固定,擦除块对齐) | — | —(U-Boot 读写) |
 | `0x1e0000` | BL31(TF-A) | 128 KiB | ~32 KiB | `0x9ff70000`(原地执行,EL3) |
 
 > **U-Boot proper 会自行重定位。** `0x89000000` 只是临时载入地址(与 `0x88000000`
@@ -183,8 +183,11 @@ ZX279133# mtd write kernel 0x88000000
 - `root=/dev/mtdblock4` 假设**内核侧**分区表顺序为
   `whole=0, boot=1, kernel=2, dtb=3, root=4`(与 U-Boot `mtdparts` 一致)。若内核
   DTB 顺序不同,需重新编号 `root=` 节点。
-- NAND 环境占用 `boot` 分区内一个固定 **32 KiB 槽位**(`0x1d8000`–`0x1e0000`,
-  紧邻末尾 BL31 槽位之前)。烧写 `bootloader.bin` 后该槽位为擦除态,因此全新
+- NAND 环境占用 `boot` 分区内一个固定 **32 KiB 槽位**(`0x1c0000`–`0x1e0000`,
+  紧邻末尾 BL31 槽位之前)。槽位是**擦除块对齐**的(0x20000):`saveenv` 从
+  `0x1c0000` 擦一整块,而 `nand_erase_opts()` 拒绝任何非块对齐偏移——旧值
+  `0x1d8000` 会导致 saveenv 报 "Attempt to erase non block-aligned data"
+  (板测实测)。烧写 `bootloader.bin` 后该槽位为擦除态,因此全新
   烧录的板子自动使用**内建生产默认环境**(无需 `env default -a -f`)。
 
 ---
