@@ -127,11 +127,14 @@ CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
    板型使用。
 3. **从已工作的 U-Boot 自烧:** 先 `tftpboot` 镜像,再 `mtd write boot <addr>`——
    板子运行在 DDR 上,重写 NAND `boot` 分区是安全的。
+4. **Web 固件烧录器(`httpd`):** 从已工作的 U-Boot 或内建恢复模式,浏览器打开
+   `http://<板子IP>/`,选中 `boot` 分区上传 `bootloader.bin`——上传完成后板子
+   自动复位(无需串口控制台;见下节"Web 固件烧录器")。
 
 ### 用 U-Boot + TFTP 更新 kernel / dtb / rootfs
 
 这一步建立在已烧写的 bootloader 之上——板子已能进入 U-Boot 后才适用
-(这是现场/生产更新路径,不是写入 `bootloader.bin` 的替代方案):
+(串口控制台的更新路径;浏览器方式见下节"Web 固件烧录器"):
 
 ```sh
 # 1. 网络:板子 IP + TFTP 服务器 IP,然后选中已 link 的口
@@ -152,6 +155,34 @@ ZX279133# mtd write kernel 0x88000000
 `setenv tftpwindowsize 8`——需服务器支持 RFC 7440,本仓库的
 `tools/tftp_server_rfc7440.py` 即是。
 
+### Web 固件烧录器(`httpd`)
+
+U-Boot proper 内置一个极简 HTTP 服务器(`httpd` 命令,TCP 80),附带自包含的
+Web UI——**浏览器化烧录任意 MTD 分区**,无需串口控制台或主机工具:
+
+- 打开 `http://<板子IP>/`——生产默认环境下板子为 `192.168.1.1`,同网段主机
+  访问 `http://192.168.1.1/` 即可。
+- UI 列出全部 MTD 分区(`whole`/`boot`/`kernel`/`dtb`/`root`)及文件选择框;
+  `whole`/`boot` 带 DANGER 标记与确认步骤。
+- **多分区连续烧录**:所有勾选分区依次烧写,全部完成后板子只复位一次;
+  某分区失败则中止且不复位,板子留在旧镜像上。
+- 可在 UI 中修改 MAC(`ethaddr`)——`saveenv` + 复位生效("仅应用 MAC"无需
+  文件)。
+- 上传进度为板侧真实的接收+烧写计数(UI 轮询 `/api/state`);文件体按擦除块
+  暂存流式写入分区,无需大 RAM 窗口。
+
+**进入 Web 烧录器的方式:**
+
+| 方式 | 场景 |
+|---|---|
+| `ZX279133#` 提示符下 `autoport; httpd` | 手动,从已工作的 U-Boot |
+| 上电/复位时**按住复位键** | boot 执行 `keystate` → `recoverycmd`(`autoport; httpd`)——恢复 Web 烧录 |
+| **内核启动失败**(kernel/dtb 损坏或缺失) | `normalcmd` 尾部 `\|\| autoport; httpd`——自动进入恢复 |
+
+恢复决策树完全由默认环境承载(`bootcmd`/`keystate`/`recoverycmd`/`normalcmd`,
+见下表)。服务器同一时刻只处理一个连接:上传进行中时,第二个连接被当作只读
+进度探针服务。串口 Ctrl+C 可中止服务器并回到提示符。
+
 ---
 
 ## 默认环境变量与 MTD 分区
@@ -160,8 +191,11 @@ ZX279133# mtd write kernel 0x88000000
 
 | 变量 | 值 |
 |---|---|
-| `ethaddr` | `00:29:47:00:00:32` |
-| `bootcmd` | `mtd read kernel 0x88000000; mtd read dtb 0x8A000000; booti 0x88000000 - 0x8A000000` |
+| `ethaddr` / `eth1addr` / `eth2addr` / `eth3addr` | `00:29:47:00:00:32` / `…:33` / `…:34` / `…:35`——每口一个 MAC,按 eth 设备序号分配(eth0=口4、eth1=WAN、eth2=口2、eth3=口3) |
+| `bootcmd` | `if run keystate; then run recoverycmd; else run normalcmd; fi` |
+| `keystate` | `gpio input 0 0`——复位键(gpio0.0);退出码即引脚值:0=按住、1=松开 |
+| `recoverycmd` | `echo "reset key held: web recovery mode"; autoport; httpd` |
+| `normalcmd` | `mtd read kernel 0x88000000; mtd read dtb 0x8A000000; booti 0x88000000 - 0x8A000000 \|\| autoport; httpd` |
 | `bootargs` | `console=ttyAMA0,115200n8 root=/dev/mtdblock4 rootfstype=ubifs` |
 | `bootdelay` | `1` |
 | `ipaddr` / `serverip` | `192.168.1.1` / `192.168.1.2` |
@@ -189,6 +223,10 @@ ZX279133# mtd write kernel 0x88000000
   `0x1d8000` 会导致 saveenv 报 "Attempt to erase non block-aligned data"
   (板测实测)。烧写 `bootloader.bin` 后该槽位为擦除态,因此全新
   烧录的板子自动使用**内建生产默认环境**(无需 `env default -a -f`)。
+- 启动决策树为**纯 env 逻辑**(无代码):上电时复位键**按住** → `recoverycmd`
+  (Web 恢复:`autoport` + `httpd`,见烧录节);松开 → `normalcmd`,其尾部
+  `|| autoport; httpd` 同时兜住**内核启动失败**(`booti` 对坏/缺失镜像返回
+  非零)。恢复 `httpd` 上 Ctrl+C 结束启动流程回到提示符。
 
 ---
 
@@ -201,11 +239,14 @@ ZX279133# mtd write kernel 0x88000000
   1),走 MDIO1。
 - `autoport` — 自动选中已 link 的 GE 口。
 - `tftpboot`(支持 RFC 7440 窗口化)、`ping`、`dhcp`、`mii`、`mdio`。
+- `httpd` — 极简 HTTP 服务器 + 内建 Web UI,浏览器化固件烧录(见烧录节)。
 
 **启动 / 内核**
 
 - `booti`(raw arm64 `Image`)、`bootm`、raw-initrd 支持。
 - SPL 从 SPI-NAND 载入 BL31 + proper;BL31 提供 PSCI SMP(双核)。
+- 复位键 + 启动失败**Web 恢复**——纯 env 启动决策树
+  (`bootcmd`/`keystate`/`recoverycmd`/`normalcmd`;见环境变量表)。
 
 **存储**
 

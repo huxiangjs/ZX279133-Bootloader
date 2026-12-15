@@ -136,12 +136,16 @@ Methods:
 3. **From a working U-Boot** (self-flash): `tftpboot` the image then
    `mtd write boot <addr>` — the board runs from DDR, so rewriting the NAND
    `boot` partition is safe.
+4. **Web firmware updater (`httpd`):** from a working U-Boot or the built-in
+   recovery mode, open `http://<board-ip>/` in a browser, select the `boot`
+   partition and upload `bootloader.bin` — the board resets when the upload
+   completes (no serial console needed; see "Web firmware updater" below).
 
 ### Updating kernel / dtb / rootfs with U-Boot + TFTP
 
 This step builds on the flashed bootloader — it applies once the board already
-boots into U-Boot (it is the field/production update path, not an alternative
-to writing `bootloader.bin`):
+boots into U-Boot (the serial-console update path; for the browser-based
+alternative see the web firmware updater below):
 
 ```sh
 # 1. network: board IP + TFTP server IP, then pick the port that has link
@@ -162,6 +166,40 @@ names come from the default `mtdparts` (below). For large downloads, enable TFTP
 windowing for ~5–6× throughput: `setenv tftpwindowsize 8` — this needs an
 RFC 7440-capable server; `tools/tftp_server_rfc7440.py` (in this repo) is one.
 
+### Web firmware updater (`httpd`)
+
+U-Boot proper carries a minimal HTTP server (`httpd` command, TCP 80) serving
+a self-contained web UI — **browser-based flashing of any MTD partition**, no
+serial console or host tooling needed:
+
+- Open `http://<board-ip>/` — with the production default environment the
+  board is `192.168.1.1`, so a host on that segment opens
+  `http://192.168.1.1/`.
+- The UI lists every MTD partition (`whole`, `boot`, `kernel`, `dtb`, `root`)
+  with a file picker; `whole`/`boot` carry DANGER badges and a confirm step.
+- **Multi-partition flashing:** every selected partition is flashed in turn
+  and the board resets exactly once after the last one; a failed partition
+  aborts the run without resetting, so the board stays on its old image.
+- The MAC address (`ethaddr`) can be changed in the UI — applied with
+  `saveenv` + reset ("apply MAC only" needs no file).
+- Upload progress is real board-side receive+flash progress (the UI polls
+  `/api/state`); the file body is streamed into the partition with
+  erase-block staging — no large RAM window.
+
+**Entering the web updater:**
+
+| How | When |
+|---|---|
+| `autoport; httpd` at the `ZX279133#` prompt | manual, from a working U-Boot |
+| **Reset key held** at power-on/reset | boot runs `keystate` → `recoverycmd` (`autoport; httpd`) — the recovery web updater |
+| **Kernel boot failure** (bad/absent kernel or dtb) | `normalcmd`'s `\|\| autoport; httpd` tail — auto-recovery |
+
+The recovery decision tree lives entirely in the default environment
+(`bootcmd`/`keystate`/`recoverycmd`/`normalcmd` — see the table below). The
+server handles one connection at a time: while an upload runs, a second
+connection is served as a read-only progress probe. Ctrl+C at the serial
+console aborts the server and drops to the prompt.
+
 ---
 
 ## Default environment & MTD partitions
@@ -171,8 +209,11 @@ production default environment**:
 
 | Variable | Value |
 |---|---|
-| `ethaddr` | `00:29:47:00:00:32` |
-| `bootcmd` | `mtd read kernel 0x88000000; mtd read dtb 0x8A000000; booti 0x88000000 - 0x8A000000` |
+| `ethaddr` / `eth1addr` / `eth2addr` / `eth3addr` | `00:29:47:00:00:32` / `…:33` / `…:34` / `…:35` — one MAC per port, assigned by eth device seq (eth0 = port 4, eth1 = WAN, eth2 = port 2, eth3 = port 3) |
+| `bootcmd` | `if run keystate; then run recoverycmd; else run normalcmd; fi` |
+| `keystate` | `gpio input 0 0` — reset key (gpio0.0); its exit status is the pin value: 0 = held, 1 = idle |
+| `recoverycmd` | `echo "reset key held: web recovery mode"; autoport; httpd` |
+| `normalcmd` | `mtd read kernel 0x88000000; mtd read dtb 0x8A000000; booti 0x88000000 - 0x8A000000 \|\| autoport; httpd` |
 | `bootargs` | `console=ttyAMA0,115200n8 root=/dev/mtdblock4 rootfstype=ubifs` |
 | `bootdelay` | `1` |
 | `ipaddr` / `serverip` | `192.168.1.1` / `192.168.1.2` |
@@ -203,6 +244,11 @@ Notes:
   `bootloader.bin` leaves that slot erased, so a freshly flashed board
   automatically uses the **built-in production defaults** (no `env default -a -f`
   needed).
+- The boot decision tree is **pure env logic** (no code): reset key **held** at
+  power-on → `recoverycmd` (web recovery: `autoport` + `httpd`, see the
+  flashing section); idle → `normalcmd`, whose `|| autoport; httpd` tail also
+  catches **kernel boot failure** (`booti` returns non-zero on a bad/absent
+  image). Ctrl+C on the recovery `httpd` ends the boot flow at the prompt.
 
 ---
 
@@ -215,11 +261,15 @@ Notes:
   uni-serdes; user port 1) on MDIO1.
 - `autoport` — auto-selects the GE port that has link.
 - `tftpboot` (RFC 7440 windowing supported), `ping`, `dhcp`, `mii`, `mdio`.
+- `httpd` — minimal HTTP server + built-in web UI for browser-based firmware
+  updates (see the flashing section).
 
 **Boot / kernel**
 
 - `booti` (raw arm64 `Image`), `bootm`, raw-initrd support.
 - SPL loads BL31 + proper from SPI-NAND; BL31 provides PSCI SMP (dual-core).
+- Reset-key + boot-failure **web recovery** — a pure-env boot decision tree
+  (`bootcmd`/`keystate`/`recoverycmd`/`normalcmd`; see the environment table).
 
 **Storage**
 
