@@ -15,6 +15,27 @@ boot0  →  U-Boot SPL  →  BL31 (TF-A, EL3)  →  U-Boot proper (EL2)  →  ke
 
 ---
 
+## Quick start: prebuilt releases
+
+Most people don't need to build anything: grab `bootloader-<commit-hash>.zip`
+from the [Releases page](https://github.com/huxiangjs/ZX279133-Bootloader/releases).
+It contains:
+
+| File | What it is |
+|---|---|
+| `bootloader.bin` | the 2 MiB SPI-NAND `boot` partition image — flash it as described in the Flashing section below |
+| `tftp_server_rfc7440.py` | a minimal TFTP server (RFC 7440 windowing) to fetch the image to the board with `tftpboot` |
+| `requirements.txt` | dependency list — intentionally empty: the TFTP server is pure Python 3 standard library (`pip install -r requirements.txt` is a no-op, kept for uniformity) |
+
+The quickest field-update path: unzip, drop `bootloader.bin` into a `tftp/`
+directory next to the script, run `sudo python3 tftp_server_rfc7440.py`
+(listens on UDP 69 — needs root), then on the board `tftpboot` the image and
+`mtd write boot` — or use the built-in web updater (`httpd`, browser-based;
+see the Flashing section). Building from source is only needed to modify the
+bootloader (see the Building section below).
+
+---
+
 ## Repository layout
 
 | Path | What it is |
@@ -114,28 +135,6 @@ CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
 
 > **Note:** U-Boot embeds the build timestamp, so the SHA-256 of `bootloader.bin`
 > changes on every rebuild even from identical sources. This is normal.
-
-### CI builds & releases
-
-Every merge to `main` is built automatically (badge above; each run uploads a
-`bootloader-<commit-hash>.zip` artifact — `bootloader.bin` +
-`tools/tftp_server_rfc7440.py` + `requirements.txt`). To cut a release
-yourself: open the **Actions** tab → **Build** → **Run workflow** — the form
-has a **Create release** checkbox (on by default); with it checked, that run
-builds and publishes a GitHub release `bootloader-<commit-hash>.zip` with the
-same contents (the button is idempotent: re-running on the same commit
-replaces the release).
-
-**Getting a release:** download `bootloader-<commit-hash>.zip` from the
-[Releases page](https://github.com/huxiangjs/ZX279133-Bootloader/releases).
-It contains `bootloader.bin`, the TFTP server `tftp_server_rfc7440.py` and
-`requirements.txt`. The TFTP server is pure Python 3 standard library —
-**no external dependencies**; `requirements.txt` is intentionally empty
-(`pip install -r requirements.txt` is a no-op, kept for uniformity). To fetch
-the image to the board: unzip, drop `bootloader.bin` into a `tftp/` directory
-next to the script, run `sudo python3 tftp_server_rfc7440.py` (listens on UDP
-69 — needs root), then on the board `tftpboot` the image and `mtd write boot`
-(see the flashing section below).
 
 ---
 

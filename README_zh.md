@@ -15,6 +15,26 @@ boot0  →  U-Boot SPL  →  BL31 (TF-A, EL3)  →  U-Boot proper (EL2)  →  ke
 
 ---
 
+## 快速开始:下载预构建版本
+
+大部分人无需编译:直接从
+[Releases 页面](https://github.com/huxiangjs/ZX279133-Bootloader/releases)
+下载 `bootloader-<提交hash>.zip`。内含:
+
+| 文件 | 说明 |
+|---|---|
+| `bootloader.bin` | 2 MiB SPI-NAND `boot` 分区镜像——按下方"烧录"节烧写 |
+| `tftp_server_rfc7440.py` | 极简 TFTP 服务器(RFC 7440 窗口化),供板子 `tftpboot` 拉取镜像 |
+| `requirements.txt` | 依赖清单——有意为空:TFTP 服务器为纯 Python 3 标准库(`pip install -r requirements.txt` 是空操作,为统一习惯保留) |
+
+最快的现场更新方式:解压后把 `bootloader.bin` 放进脚本旁的 `tftp/` 目录,
+运行 `sudo python3 tftp_server_rfc7440.py`(监听 UDP 69——需 root),然后
+板子上 `tftpboot` 镜像并 `mtd write boot`——或使用内建 Web 烧录器
+(`httpd`,浏览器方式,见"烧录"节)。只有需要修改 bootloader 时才需从源码
+编译(见"构建"节)。
+
+---
+
 ## 仓库结构
 
 | 路径 | 内容 |
@@ -110,25 +130,6 @@ CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
 
 > **注意:** U-Boot 会嵌入构建时间戳,因此即使源码完全相同,每次重建
 > `bootloader.bin` 的 SHA-256 也会变化。这是正常现象。
-
-### CI 构建与发布
-
-每次合入 `main` 都会自动构建(上方徽标;每次运行上传
-`bootloader-<提交hash>.zip` artifact——`bootloader.bin` +
-`tools/tftp_server_rfc7440.py` + `requirements.txt`)。需要发布时:打开
-**Actions** 页 → **Build** → **Run workflow**——表单里有 **Create release**
-勾选项(默认勾选);勾选时该次运行会构建并发布 GitHub
-release `bootloader-<提交hash>.zip`(内容相同;同一提交重复点击会
-替换已有 release)。
-
-**获取发布件:** 从 [Releases 页面](https://github.com/huxiangjs/ZX279133-Bootloader/releases)
-下载 `bootloader-<提交hash>.zip`。内含 `bootloader.bin`、TFTP 服务器
-`tftp_server_rfc7440.py` 与 `requirements.txt`。TFTP 服务器为纯 Python 3
-标准库——**无外部依赖**;`requirements.txt` 有意为空(`pip install -r
-requirements.txt` 是空操作,为统一习惯保留)。拉取镜像到板子:解压后把
-`bootloader.bin` 放进脚本旁的 `tftp/` 目录,运行 `sudo python3
-tftp_server_rfc7440.py`(监听 UDP 69——需 root),然后板子上 `tftpboot`
-镜像并 `mtd write boot`(见下方烧录节)。
 
 ---
 
