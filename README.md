@@ -27,12 +27,16 @@ It contains:
 | `tftp_server_rfc7440.py` | a minimal TFTP server (RFC 7440 windowing) to fetch the image to the board with `tftpboot` |
 | `requirements.txt` | dependency list — intentionally empty: the TFTP server is pure Python 3 standard library (`pip install -r requirements.txt` is a no-op, kept for uniformity) |
 
-The quickest field-update path: unzip, drop `bootloader.bin` into a `tftp/`
-directory next to the script, run `sudo python3 tftp_server_rfc7440.py`
-(listens on UDP 69 — needs root), then on the board `tftpboot` the image and
-`mtd write boot` — or use the built-in web updater (`httpd`, browser-based;
-see the Flashing section). Building from source is only needed to modify the
-bootloader (see the Building section below).
+The quickest field-update path: unzip, then run `sudo python3
+tftp_server_rfc7440.py` in that directory — it serves the directory it lives
+in, zero setup (listens on UDP 69, needs root). On the board: `tftpboot
+0x88000000 bootloader.bin`, then `mtd erase boot` + `mtd write boot
+0x88000000` (the board runs from DDR, so rewriting the boot partition is
+safe). Even simpler with a serial cable: the board's built-in web updater —
+run `autoport; httpd` on the board and open `http://192.168.1.1/` in a
+browser, no host tools at all (see the Flashing section). Building from
+source is only needed to modify the bootloader (see the Building section
+below).
 
 ---
 

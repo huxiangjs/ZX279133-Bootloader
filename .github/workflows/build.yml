@@ -87,6 +87,7 @@ jobs:
 
         Contents: bootloader.bin (2 MiB SPI-NAND boot image) + tftp_server_rfc7440.py
         (RFC 7440 TFTP server — usage in its header: \`sudo python3
-        tftp_server_rfc7440.py\` serves the ./tftp directory; the board fetches
-        via \`tftpboot\`, see the README's flashing section) + requirements.txt
+        tftp_server_rfc7440.py\` serves the directory it lives in, so the
+        unzipped folder works out of the box; the board fetches via
+        \`tftpboot\`, see the README's flashing section) + requirements.txt
         (the tool is pure Python 3 stdlib — no external dependencies)."

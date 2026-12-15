@@ -10,9 +10,11 @@ Handshake (matches U-Boot net/tftp.c):
 Usage:
   sudo python3 tftp_server_rfc7440.py [root_dir]
 
-  Listens on UDP :69 (needs root).  root_dir defaults to the ./tftp
-  directory next to this script; drop the files you want to serve there
-  (e.g. a kernel Image or a 2 MiB bootloader image).  Override with argv[1].
+  Listens on UDP :69 (needs root).  root_dir defaults to the directory
+  this script lives in — unpack a release zip and run the script from
+  that directory and the files next to it (e.g. bootloader.bin) are
+  served directly, no setup needed.  Pass a different directory as
+  argv[1] to override.
 
 Design notes (hard-won, 2026-12-09 debugging session — read before
 reverting anything):
@@ -41,7 +43,7 @@ reverting anything):
 import socket, struct, os, sys, time, threading
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(SCRIPT_DIR, "tftp")
+ROOT = sys.argv[1] if len(sys.argv) > 1 else SCRIPT_DIR
 PORT = 69
 BLKSIZE_MAX = 1468          # U-Boot CONFIG_TFTP_BLOCKSIZE ceiling
 WINDOW_MAX = 64

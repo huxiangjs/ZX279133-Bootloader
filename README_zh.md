@@ -27,11 +27,13 @@ boot0  →  U-Boot SPL  →  BL31 (TF-A, EL3)  →  U-Boot proper (EL2)  →  ke
 | `tftp_server_rfc7440.py` | 极简 TFTP 服务器(RFC 7440 窗口化),供板子 `tftpboot` 拉取镜像 |
 | `requirements.txt` | 依赖清单——有意为空:TFTP 服务器为纯 Python 3 标准库(`pip install -r requirements.txt` 是空操作,为统一习惯保留) |
 
-最快的现场更新方式:解压后把 `bootloader.bin` 放进脚本旁的 `tftp/` 目录,
-运行 `sudo python3 tftp_server_rfc7440.py`(监听 UDP 69——需 root),然后
-板子上 `tftpboot` 镜像并 `mtd write boot`——或使用内建 Web 烧录器
-(`httpd`,浏览器方式,见"烧录"节)。只有需要修改 bootloader 时才需从源码
-编译(见"构建"节)。
+最快的现场更新方式:解压后直接在该目录运行 `sudo python3
+tftp_server_rfc7440.py`——脚本服务自身所在目录,零额外设置(监听 UDP
+69,需 root)。板子上:`tftpboot 0x88000000 bootloader.bin`,然后
+`mtd erase boot` + `mtd write boot 0x88000000`(板子运行在 DDR 上,重写
+boot 分区是安全的)。有串口线时更简单:板子内建 Web 烧录器——板子上运行
+`autoport; httpd`,浏览器打开 `http://192.168.1.1/` 上传即可,主机无需任何
+工具(见"烧录"节)。只有需要修改 bootloader 时才需从源码编译(见"构建"节)。
 
 ---
 
