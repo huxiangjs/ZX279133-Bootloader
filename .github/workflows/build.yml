@@ -1,0 +1,83 @@
+name: Build
+
+# Every merge to main is built automatically (status badge in the README;
+# each run uploads a bootloader-<commit-hash>.zip artifact).  The manual
+# "Run workflow" button (workflow_dispatch) additionally publishes a GitHub
+# release: bootloader-<commit-hash>.zip = bootloader.bin + the RFC 7440 TFTP
+# server script (tools/tftp_server_rfc7440.py) so downloaders have everything
+# needed to fetch the image to the board with tftpboot.
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+    - name: Checkout code (with submodules)
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y gcc-aarch64-linux-gnu device-tree-compiler \
+          python3 make bison flex
+
+    - name: Build bootloader.bin
+      run: |
+        ./build.sh 2>&1 | tee build.log
+
+    - name: Zero-warning check
+      run: |
+        if grep -n "warning:" build.log; then
+          echo "::error::build produced compiler warnings (zero-warning policy)"
+          exit 1
+        fi
+        echo "zero warnings"
+
+    - name: Package bootloader-<hash>.zip
+      run: |
+        SHORT=$(git rev-parse --short=8 HEAD)
+        zip -j "bootloader-${SHORT}.zip" bootloader.bin tools/tftp_server_rfc7440.py
+        echo "ZIP=bootloader-${SHORT}.zip" >> "$GITHUB_ENV"
+
+    - name: Upload build artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: bootloader
+        path: |
+          bootloader.bin
+          ${{ env.ZIP }}
+
+    - name: Create GitHub release (manual runs only)
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        SHORT=$(git rev-parse --short=8 HEAD)
+        TAG="bootloader-${SHORT}"
+        UB=$(git -C ZX279133-U-Boot rev-parse --short=8 HEAD)
+        TF=$(git -C ZX279133-TF-A rev-parse --short=8 HEAD)
+        # re-running the button on the same commit replaces the release
+        if gh release view "$TAG" >/dev/null 2>&1; then
+          gh release delete "$TAG" --cleanup-tag --yes
+        fi
+        gh release create "$TAG" "$ZIP" \
+          --title "bootloader ${SHORT}" \
+          --notes "Automated build of main@${SHORT}: $(git log -1 --format=%s)
+
+        - U-Boot: ${UB}
+        - TF-A: ${TF}
+
+        Contents: bootloader.bin (2 MiB SPI-NAND boot image) + tftp_server_rfc7440.py
+        (RFC 7440 TFTP server — usage in its header: \`sudo python3
+        tftp_server_rfc7440.py\` serves the ./tftp directory; the board fetches
+        via \`tftpboot\`, see the README's flashing section)."

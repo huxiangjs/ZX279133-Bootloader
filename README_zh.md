@@ -2,6 +2,8 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+[![Build](https://github.com/huxiangjs/ZX279133-Bootloader/actions/workflows/build.yml/badge.svg)](https://github.com/huxiangjs/ZX279133-Bootloader/actions/workflows/build.yml)
+
 **ZTE(中兴/ Sanechips)ZX279133** SoC(又称 "ZTE 133")的完整 bootloader 方案。
 它把 first-stage 预加载器、U-Boot SPL、ARM Trusted Firmware BL31(EL3
 monitor)和 U-Boot proper 组装成单个 **2 MiB `bootloader.bin`**(SPI-NAND
@@ -108,6 +110,15 @@ CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
 
 > **注意:** U-Boot 会嵌入构建时间戳,因此即使源码完全相同,每次重建
 > `bootloader.bin` 的 SHA-256 也会变化。这是正常现象。
+
+### CI 构建与发布
+
+每次合入 `main` 都会自动构建(上方徽标;每次运行上传
+`bootloader-<提交hash>.zip` artifact——`bootloader.bin` +
+`tools/tftp_server_rfc7440.py`)。需要发布时:打开 **Actions** 页 →
+**Build** → **Run workflow** 按钮——该次运行会构建并发布 GitHub
+release `bootloader-<提交hash>.zip`(内容相同;同一提交重复点击会
+替换已有 release)。
 
 ---
 

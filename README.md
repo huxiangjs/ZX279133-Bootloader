@@ -2,6 +2,8 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+[![Build](https://github.com/huxiangjs/ZX279133-Bootloader/actions/workflows/build.yml/badge.svg)](https://github.com/huxiangjs/ZX279133-Bootloader/actions/workflows/build.yml)
+
 Complete bootloader solution for the **ZTE (Sanechips) ZX279133** SoC
 (a.k.a. "ZTE 133"). It assembles a single **2 MiB `bootloader.bin`** (the
 SPI-NAND `boot` partition image) from a first-stage preloader, a U-Boot SPL,
@@ -112,6 +114,15 @@ CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
 
 > **Note:** U-Boot embeds the build timestamp, so the SHA-256 of `bootloader.bin`
 > changes on every rebuild even from identical sources. This is normal.
+
+### CI builds & releases
+
+Every merge to `main` is built automatically (badge above; each run uploads a
+`bootloader-<commit-hash>.zip` artifact — `bootloader.bin` +
+`tools/tftp_server_rfc7440.py`). To cut a release yourself: open the
+**Actions** tab → **Build** → **Run workflow** — that run builds and publishes
+a GitHub release `bootloader-<commit-hash>.zip` with the same contents (the
+button is idempotent: re-running on the same commit replaces the release).
 
 ---
 
