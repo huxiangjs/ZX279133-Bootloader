@@ -115,10 +115,20 @@ CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
 
 每次合入 `main` 都会自动构建(上方徽标;每次运行上传
 `bootloader-<提交hash>.zip` artifact——`bootloader.bin` +
-`tools/tftp_server_rfc7440.py`)。需要发布时:打开 **Actions** 页 →
-**Build** → **Run workflow** 按钮——该次运行会构建并发布 GitHub
+`tools/tftp_server_rfc7440.py` + `requirements.txt`)。需要发布时:打开
+**Actions** 页 → **Build** → **Run workflow**——表单里有 **Create release**
+勾选项(默认勾选);勾选时该次运行会构建并发布 GitHub
 release `bootloader-<提交hash>.zip`(内容相同;同一提交重复点击会
 替换已有 release)。
+
+**获取发布件:** 从 [Releases 页面](https://github.com/huxiangjs/ZX279133-Bootloader/releases)
+下载 `bootloader-<提交hash>.zip`。内含 `bootloader.bin`、TFTP 服务器
+`tftp_server_rfc7440.py` 与 `requirements.txt`。TFTP 服务器为纯 Python 3
+标准库——**无外部依赖**;`requirements.txt` 有意为空(`pip install -r
+requirements.txt` 是空操作,为统一习惯保留)。拉取镜像到板子:解压后把
+`bootloader.bin` 放进脚本旁的 `tftp/` 目录,运行 `sudo python3
+tftp_server_rfc7440.py`(监听 UDP 69——需 root),然后板子上 `tftpboot`
+镜像并 `mtd write boot`(见下方烧录节)。
 
 ---
 

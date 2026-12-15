@@ -2,15 +2,22 @@ name: Build
 
 # Every merge to main is built automatically (status badge in the README;
 # each run uploads a bootloader-<commit-hash>.zip artifact).  The manual
-# "Run workflow" button (workflow_dispatch) additionally publishes a GitHub
-# release: bootloader-<commit-hash>.zip = bootloader.bin + the RFC 7440 TFTP
-# server script (tools/tftp_server_rfc7440.py) so downloaders have everything
-# needed to fetch the image to the board with tftpboot.
+# "Run workflow" button (workflow_dispatch) has a "Create release" checkbox
+# (default on); when checked, the run publishes a GitHub release:
+# bootloader-<commit-hash>.zip = bootloader.bin + the RFC 7440 TFTP server
+# script (tools/tftp_server_rfc7440.py) + requirements.txt (the tool is pure
+# Python 3 stdlib — the file is intentionally empty), so downloaders have
+# everything needed to fetch the image to the board with tftpboot.
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create a GitHub release (bootloader-<commit-hash>.zip)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -46,7 +53,8 @@ jobs:
     - name: Package bootloader-<hash>.zip
       run: |
         SHORT=$(git rev-parse --short=8 HEAD)
-        zip -j "bootloader-${SHORT}.zip" bootloader.bin tools/tftp_server_rfc7440.py
+        zip -j "bootloader-${SHORT}.zip" bootloader.bin tools/tftp_server_rfc7440.py \
+          requirements.txt
         echo "ZIP=bootloader-${SHORT}.zip" >> "$GITHUB_ENV"
 
     - name: Upload build artifact
@@ -57,8 +65,8 @@ jobs:
           bootloader.bin
           ${{ env.ZIP }}
 
-    - name: Create GitHub release (manual runs only)
-      if: github.event_name == 'workflow_dispatch'
+    - name: Create GitHub release (manual runs with the checkbox on)
+      if: github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true'
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
@@ -80,4 +88,5 @@ jobs:
         Contents: bootloader.bin (2 MiB SPI-NAND boot image) + tftp_server_rfc7440.py
         (RFC 7440 TFTP server — usage in its header: \`sudo python3
         tftp_server_rfc7440.py\` serves the ./tftp directory; the board fetches
-        via \`tftpboot\`, see the README's flashing section)."
+        via \`tftpboot\`, see the README's flashing section) + requirements.txt
+        (the tool is pure Python 3 stdlib — no external dependencies)."
