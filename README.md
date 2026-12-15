@@ -27,17 +27,21 @@ It contains:
 | `tftp_server_rfc7440.py` | a minimal TFTP server (RFC 7440 windowing) to fetch the image to the board with `tftpboot` |
 | `requirements.txt` | dependency list — intentionally empty: the TFTP server is pure Python 3 standard library (`pip install -r requirements.txt` is a no-op, kept for uniformity) |
 
-The easiest path needs no serial cable and no host tools at all: **hold
-the reset key while powering on the board** — U-Boot enters web recovery
-mode by itself — then open `http://192.168.1.1/` in a browser from a host
-on that network segment and upload `bootloader.bin` (see the Flashing
-section). The TFTP route (for when you have a serial console): unzip, run
-`sudo python3 tftp_server_rfc7440.py` in that directory — it serves the
-directory it lives in, zero setup (listens on UDP 69, needs root) — then
-on the board `tftpboot 0x88000000 bootloader.bin` + `mtd erase boot` +
-`mtd write boot 0x88000000` (the board runs from DDR, so rewriting the
-boot partition is safe). Building from source is only needed to modify
-the bootloader (see the Building section below).
+**First flash** — the web recovery below only exists once our U-Boot is
+installed, so the first flash goes over TFTP (a fully blank board needs a
+hardware SPI-NAND programmer — see Flashing): unzip, run `sudo python3
+tftp_server_rfc7440.py` in that directory (it serves the directory it lives
+in, zero setup; listens on UDP 69, needs root), then on the board — from
+its existing U-Boot's serial console — `tftpboot 0x88000000
+bootloader.bin` + `mtd erase boot` + `mtd write boot 0x88000000`; the
+board runs from DDR, so rewriting the boot partition is safe.
+
+**Every update after that** — no serial cable, no host tools: **hold the
+reset key while powering on the board**, U-Boot enters web recovery mode
+by itself, then open `http://192.168.1.1/` in a browser from a host on
+that network segment and upload `bootloader.bin` (see the Flashing
+section). Building from source is only needed to modify the bootloader
+(see the Building section below).
 
 ---
 
@@ -164,10 +168,12 @@ Methods:
 3. **From a working U-Boot** (self-flash): `tftpboot` the image then
    `mtd write boot <addr>` — the board runs from DDR, so rewriting the NAND
    `boot` partition is safe.
-4. **Web firmware updater (`httpd`):** from a working U-Boot or the built-in
-   recovery mode, open `http://<board-ip>/` in a browser, select the `boot`
-   partition and upload `bootloader.bin` — the board resets when the upload
-   completes (no serial console needed; see "Web firmware updater" below).
+4. **Web firmware updater (`httpd`):** once our U-Boot is installed (the
+   first flash on a board still running vendor firmware goes via method 1
+   or 3 — the vendor U-Boot has no httpd), open `http://<board-ip>/` in a
+   browser, select the `boot` partition and upload `bootloader.bin` — the
+   board resets when the upload completes (no serial console needed; see
+   "Web firmware updater" below).
 
 ### Updating kernel / dtb / rootfs with U-Boot + TFTP
 

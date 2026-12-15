@@ -27,14 +27,17 @@ boot0  →  U-Boot SPL  →  BL31 (TF-A, EL3)  →  U-Boot proper (EL2)  →  ke
 | `tftp_server_rfc7440.py` | 极简 TFTP 服务器(RFC 7440 窗口化),供板子 `tftpboot` 拉取镜像 |
 | `requirements.txt` | 依赖清单——有意为空:TFTP 服务器为纯 Python 3 标准库(`pip install -r requirements.txt` 是空操作,为统一习惯保留) |
 
-最简单的方式**无需串口线、无需任何主机工具**:**按住复位键给板子上电**——
-U-Boot 自动进入 Web 恢复模式——然后在同网段主机的浏览器打开
-`http://192.168.1.1/` 上传 `bootloader.bin` 即可(见"烧录"节)。TFTP 方式
-(适合手边有串口控制台时):解压后直接在该目录运行 `sudo python3
-tftp_server_rfc7440.py`——脚本服务自身所在目录,零额外设置(监听 UDP 69,
-需 root)——然后板子上 `tftpboot 0x88000000 bootloader.bin` + `mtd erase
-boot` + `mtd write boot 0x88000000`(板子运行在 DDR 上,重写 boot 分区是
-安全的)。只有需要修改 bootloader 时才需从源码编译(见"构建"节)。
+**首次烧录**——下面的 Web 恢复方式要先烧入我们的 U-Boot 才存在,所以首次
+烧录走 TFTP(整片空板则需硬件 SPI-NAND 编程器,见"烧录"节):解压后直接在该
+目录运行 `sudo python3 tftp_server_rfc7440.py`(脚本服务自身所在目录,零设置;
+监听 UDP 69,需 root),然后在板子——其原有 U-Boot 的串口控制台——上
+`tftpboot 0x88000000 bootloader.bin` + `mtd erase boot` + `mtd write boot
+0x88000000`;板子运行在 DDR 上,重写 boot 分区是安全的。
+
+**之后的每次更新**——无需串口线、无需任何主机工具:**按住复位键给板子上电**,
+U-Boot 自动进入 Web 恢复模式,然后在同网段主机的浏览器打开
+`http://192.168.1.1/` 上传 `bootloader.bin` 即可(见"烧录"节)。只有需要修改
+bootloader 时才需从源码编译(见"构建"节)。
 
 ---
 
@@ -152,7 +155,8 @@ CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
    板型使用。
 3. **从已工作的 U-Boot 自烧:** 先 `tftpboot` 镜像,再 `mtd write boot <addr>`——
    板子运行在 DDR 上,重写 NAND `boot` 分区是安全的。
-4. **Web 固件烧录器(`httpd`):** 从已工作的 U-Boot 或内建恢复模式,浏览器打开
+4. **Web 固件烧录器(`httpd`):** 烧入我们的 U-Boot 之后可用(板子还跑 vendor
+   固件时,首次烧录走方式 1 或 3——vendor U-Boot 没有 httpd),浏览器打开
    `http://<板子IP>/`,选中 `boot` 分区上传 `bootloader.bin`——上传完成后板子
    自动复位(无需串口控制台;见下节"Web 固件烧录器")。
 
