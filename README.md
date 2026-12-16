@@ -248,7 +248,7 @@ production default environment**:
 | `keystate` | `gpio input 0 0` — reset key (gpio0.0); its exit status is the pin value: 0 = held, 1 = idle |
 | `recoverycmd` | `echo "reset key held: web recovery mode"; autoport; httpd` |
 | `normalcmd` | `mtd read kernel 0x88000000; mtd read dtb 0x8A000000; booti 0x88000000 - 0x8A000000 \|\| autoport; httpd` |
-| `bootargs` | `console=ttyAMA0,115200n8 root=/dev/mtdblock4 rootfstype=ubifs` |
+| `bootargs` | `console=ttyAMA0,115200n8 rw root=ubi0:rootfs rootfstype=ubifs ubi.mtd=ubi` |
 | `bootdelay` | `1` |
 | `ipaddr` / `serverip` | `192.168.1.1` / `192.168.1.2` |
 | `mtdids` | `nand0=spi-nand0` |
@@ -262,13 +262,15 @@ production default environment**:
 | `boot` | `0x00000000` | 2 MiB | `bootloader.bin` |
 | `kernel` | `0x00200000` | 32 MiB | raw arm64 `Image` |
 | `dtb` | `0x02200000` | 1 MiB | board device tree |
-| `root` | `0x02300000` | 221 MiB | UBIFS rootfs |
+| `ubi` | `0x02300000` | 221 MiB | UBIFS rootfs (UBI volume `rootfs`, dynamic; attached by `ubi.mtd=ubi`) |
 
 Notes:
 
-- `root=/dev/mtdblock4` assumes the **kernel-side** partition table is ordered
-  `whole=0, boot=1, kernel=2, dtb=3, root=4` (same as the U-Boot `mtdparts`).
-  If the kernel DTB orders them differently, renumber the `root=` node.
+- The root is the **UBI volume** `ubi0:rootfs`, not an mtdblock node: the
+  kernel attaches the `ubi` partition by **name** (`ubi.mtd=ubi`, automatic
+  UBI attach in a late initcall) and mounts the `rootfs` volume directly
+  (read-write, persisted).  The partition must keep the name `ubi` — the
+  `ubi.mtd=` parameter references it by name.
 - The NAND environment occupies a fixed **32 KiB slot** inside the `boot`
   partition (`0x1c0000`–`0x1e0000`, just before the BL31 slot). The slot is
   **erase-block aligned** (0x20000): `saveenv` erases one full block from

@@ -225,7 +225,7 @@ Web UI——**浏览器化烧录任意 MTD 分区**,无需串口控制台或主�
 | `keystate` | `gpio input 0 0`——复位键(gpio0.0);退出码即引脚值:0=按住、1=松开 |
 | `recoverycmd` | `echo "reset key held: web recovery mode"; autoport; httpd` |
 | `normalcmd` | `mtd read kernel 0x88000000; mtd read dtb 0x8A000000; booti 0x88000000 - 0x8A000000 \|\| autoport; httpd` |
-| `bootargs` | `console=ttyAMA0,115200n8 root=/dev/mtdblock4 rootfstype=ubifs` |
+| `bootargs` | `console=ttyAMA0,115200n8 rw root=ubi0:rootfs rootfstype=ubifs ubi.mtd=ubi` |
 | `bootdelay` | `1` |
 | `ipaddr` / `serverip` | `192.168.1.1` / `192.168.1.2` |
 | `mtdids` | `nand0=spi-nand0` |
@@ -239,13 +239,13 @@ Web UI——**浏览器化烧录任意 MTD 分区**,无需串口控制台或主�
 | `boot` | `0x00000000` | 2 MiB | `bootloader.bin` |
 | `kernel` | `0x00200000` | 32 MiB | raw arm64 `Image` |
 | `dtb` | `0x02200000` | 1 MiB | 板级设备树 |
-| `root` | `0x02300000` | 221 MiB | UBIFS 根文件系统 |
+| `ubi` | `0x02300000` | 221 MiB | UBIFS 根文件系统(UBI 卷 `rootfs`,dynamic;由 `ubi.mtd=ubi` attach) |
 
 注意:
 
-- `root=/dev/mtdblock4` 假设**内核侧**分区表顺序为
-  `whole=0, boot=1, kernel=2, dtb=3, root=4`(与 U-Boot `mtdparts` 一致)。若内核
-  DTB 顺序不同,需重新编号 `root=` 节点。
+- 根是 **UBI 卷** `ubi0:rootfs`,不是 mtdblock 节点:内核按**分区名** attach
+  `ubi` 分区(`ubi.mtd=ubi`,late initcall 自动 attach UBI),直接挂载 `rootfs`
+  卷(可读写、持久化)。分区名必须保持 `ubi`——`ubi.mtd=` 参数按名引用它。
 - NAND 环境占用 `boot` 分区内一个固定 **32 KiB 槽位**(`0x1c0000`–`0x1e0000`,
   紧邻末尾 BL31 槽位之前)。槽位是**擦除块对齐**的(0x20000):`saveenv` 从
   `0x1c0000` 擦一整块,而 `nand_erase_opts()` 拒绝任何非块对齐偏移——旧值
