@@ -211,6 +211,8 @@ serial console or host tooling needed:
   `http://192.168.1.1/`.
 - The UI lists every MTD partition (`whole`, `boot`, `kernel`, `dtb`, `ubi`)
   with a file picker; `whole`/`boot` carry DANGER badges and a confirm step.
+- A × button beside each file picker removes that partition's chosen file
+  again (it is disabled while nothing is chosen, or during a flash run).
 - **Full erase (auto-on with a file):** every partition row has a *full erase*
   checkbox that switches on automatically once you pick its file (it starts
   unchecked, so the page never looks like it will wipe every partition up
