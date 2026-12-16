@@ -209,8 +209,17 @@ serial console or host tooling needed:
 - Open `http://<board-ip>/` — with the production default environment the
   board is `192.168.1.1`, so a host on that segment opens
   `http://192.168.1.1/`.
-- The UI lists every MTD partition (`whole`, `boot`, `kernel`, `dtb`, `root`)
+- The UI lists every MTD partition (`whole`, `boot`, `kernel`, `dtb`, `ubi`)
   with a file picker; `whole`/`boot` carry DANGER badges and a confirm step.
+- **Full erase (auto-on with a file):** every partition row has a *full erase*
+  checkbox that switches on automatically once you pick its file (it starts
+  unchecked, so the page never looks like it will wipe every partition up
+  front). With it on the **whole** partition is erased — the blocks past the
+  uploaded file's end too — not just the blocks the file covers. This is what
+  a re-flashed UBI partition needs: leftover old blocks (with their stale
+  image_seq counters) break the attach of the newly flashed image. Switch it
+  off to erase only the file's blocks (the rest of the partition keeps its
+  old data — faster, but leaves a UBI partition unbootable).
 - **Multi-partition flashing:** every selected partition is flashed in turn
   and the board resets exactly once after the last one; a failed partition
   aborts the run without resetting, so the board stays on its old image.
