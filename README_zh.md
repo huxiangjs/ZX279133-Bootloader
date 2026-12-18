@@ -4,7 +4,7 @@
 
 [![Build](https://github.com/huxiangjs/ZX279133-Bootloader/actions/workflows/build.yml/badge.svg)](https://github.com/huxiangjs/ZX279133-Bootloader/actions/workflows/build.yml)
 
-**ZTE(中兴/ Sanechips)ZX279133** SoC(又称 "ZTE 133")的完整 bootloader 方案。
+**ZTE(中兴/Sanechips)ZX279133** SoC(又称 "ZTE 133")的完整 bootloader 方案。
 它把 first-stage 预加载器、U-Boot SPL、ARM Trusted Firmware BL31(EL3
 monitor)和 U-Boot proper 组装成单个 **2 MiB `bootloader.bin`**(SPI-NAND
 `boot` 分区镜像)。
@@ -27,167 +27,154 @@ boot0  →  U-Boot SPL  →  BL31 (TF-A, EL3)  →  U-Boot proper (EL2)  →  ke
 | `tftp_server_rfc7440.py` | 极简 TFTP 服务器(RFC 7440 窗口化),供板子 `tftpboot` 拉取镜像 |
 | `requirements.txt` | 依赖清单——有意为空:TFTP 服务器为纯 Python 3 标准库(`pip install -r requirements.txt` 是空操作,为统一习惯保留) |
 
-**首次烧录**——下面的 Web 恢复方式要先烧入我们的 U-Boot 才存在,所以首次
-烧录走 TFTP(整片空板则需硬件 SPI-NAND 编程器,见"烧录"节):解压后直接在该
-目录运行 `sudo python3 tftp_server_rfc7440.py`(脚本服务自身所在目录,零设置;
-监听 UDP 69,需 root),然后在板子——其原有 U-Boot 的串口控制台——上
-`tftpboot 0x88000000 bootloader.bin` + `mtd erase boot` + `mtd write boot
-0x88000000`;板子运行在 DDR 上,重写 boot 分区是安全的。
+下载之后,烧录只有两条路径——都在下方**"烧录"节**里逐步写清:
 
-**之后的每次更新**——无需串口线、无需任何主机工具:**按住复位键给板子上电**,
-U-Boot 自动进入 Web 恢复模式,然后在同网段主机的浏览器打开
-`http://192.168.1.1/` 上传 `bootloader.bin` 即可(见"烧录"节)。只有需要修改
-bootloader 时才需从源码编译(见"构建"节)。
+- **首次烧录**——板子还跑 vendor 固件(或旧版我们的 bootloader):镜像通过
+  **TFTP** 从其 U-Boot 串口控制台拉取。这条路需要一个 USB-TTL 串口板接到板子
+  的串口排座上,如下图所示:
+
+  ![板子串口控制台排座 JM01(左);旁边 JM02 带 FS0 启动模式脚](images/Serial_Port.png)
+
+  *板子的调试排座:左侧 **JM01** 为串口控制台;旁边 **JM02**(右)带 FS0
+  启动模式脚,不是控制台。接线方法、网口选择与完整命令序列见"烧录"节。*
+
+- **之后的每次更新**——我们的 U-Boot 已就位:**按住复位键给板子上电**,板子
+  自动在 `http://192.168.1.1/` 提供 Web 烧录器,同网段主机用浏览器上传即可。
+  无需串口线、无需任何主机工具。
+
+只有需要*修改* bootloader 时才需从源码编译(见"构建"节)。
 
 ---
 
-## 仓库结构
+## 烧录 bootloader
 
-| 路径 | 内容 |
+`bootloader.bin` 永远写入 SPI-NAND 的 **`boot` 分区**(offset `0x0`)。用哪种
+方式取决于板子当前跑着什么:
+
+| 场景 | 方式 |
 |---|---|
-| `boot0/` | 预编译的 first-stage 预加载器(`boot0.bin`)+ 来源说明 README |
-| `ZX279133-U-Boot/` | **子模块** — U-Boot 2026.10 板级层(SPL + proper) |
-| `ZX279133-TF-A/` | **子模块** — ARM Trusted Firmware v2.16.0 + ZX279133 EL3 平台 |
-| `build.sh` | 一键构建 → `bootloader.bin` |
-| `tools/assemble_image.py` | 把各组件拼接成 2 MiB 镜像 |
-| `tools/tftp_server_rfc7440.py` | 支持 RFC 7440 窗口化的 TFTP 服务器(加速 `tftpboot`) |
-| `tools/xmodem_send.py` | bootrom 串口恢复(XMODEM)的主机端发送工具 |
+| 板子跑 vendor 固件、或旧版我们的 bootloader(有串口控制台) | **首次烧录:TFTP**(从其 U-Boot 控制台) |
+| 我们的 U-Boot 已就位、不想接串口 | **Web 恢复**:上电时按住复位键,浏览器上传 |
+| 更新 `kernel` / `dtb` / 根文件系统 | **Web 恢复**(任意分区),或**串口 + TFTP** |
+| SPI-NAND 全空 | 只能硬件 SPI-NAND 编程器(2 MiB 镜像写 offset `0x0`) |
 
----
+### 开始前:串口、网口、电源
 
-## 启动链与内存布局
+**串口控制台。** 控制台排座为 **JM01**(快速开始照片左侧);旁边 **JM02**
+带 FS0 启动模式脚——不是控制台,别接。接 **3.3 V USB-TTL 串口板**:板子
+RX → 串口板 TX,板子 TX → 串口板 RX,GND ↔ GND;**VCC 不接**(板子自带
+12 V 供电)。终端设置:**115200 8N1**。我们的 bootloader 提示符为
+`ZX279133#`,vendor U-Boot 为 `=>`。
 
-- **DDR:** 512 MiB,`0x80000000`–`0xA0000000`。
-- **boot0**(SoC bootrom 从 NAND offset 0 加载):初始化 PLL / CRPM / DDR3,把
-  窗口 `[0x20000 … 0x180000]` 载入 DDR `0x88000000` 并跳过去。
-- **U-Boot SPL**(运行于 `0x88000000`):从固定 NAND offset 读出 BL31 与 U-Boot
-  proper 载入 DDR,再交给 BL31。
-- **BL31**(ARM Trusted Firmware,运行于 **EL3**,载入 `0x9ff70000`):最小化
-  EL3 monitor,提供 **PSCI**(SMP `cpu_on`/`cpu_off`、`system_reset`/`system_off`)
-  与 **GICv3** 初始化。其 DDR 窗口与 Linux 内核的 `secmon_reserved`
-  (`buffer@9ff70000 +0x90000`)对齐。
-- **U-Boot proper**(运行于 **EL2**,载入 `0x89000000`,**PIE** 镜像):完整命令
-  环境。
+**网口。** 口位映射:
 
----
-
-## `bootloader.bin` 布局(2 MiB SPI-NAND `boot` 分区)
-
-| NAND offset | 组件 | 槽位(上限) | 典型大小 | 载入 DDR |
-|---|---|---|---|---|
-| `0x00000` | boot0(first stage) | 128 KiB(固定) | 128 KiB | —(NAND 映射执行) |
-| `0x20000` | U-Boot SPL | 88 KiB | ~85.6 KiB | `0x88000000`(原地执行) |
-| `0x36000` | U-Boot proper | 1.54 MiB | ~670 KiB | `0x89000000`(PIE — 见下注) |
-| `0x1c0000` | NAND 环境 | 32 KiB(固定,擦除块对齐) | — | —(U-Boot 读写) |
-| `0x1e0000` | BL31(TF-A) | 128 KiB | ~32 KiB | `0x9ff70000`(原地执行,EL3) |
-
-> **U-Boot proper 会自行重定位。** `0x89000000` 只是临时载入地址(与 `0x88000000`
-> 处的 SPL 错开 16 MiB)。proper 是 PIE 镜像:运行时会把自己重定位到 DDR 末尾
-> (`relocaddr ≈ 0x9fe9e000`,板测 `bdinfo` 实测),紧贴 BL31 窗口
-> (`0x9ff70000`–`0xA0000000`)之下。所以 **DDR 末尾 = U-Boot proper + BL31**;
-> kernel 启动后 BL31 被保留(kernel 的 `secmon_reserved`),U-Boot 的旧空间释放给 kernel。
-
-SPL 按固定 offset `0x36000`/`0x1e0000` 读取 proper/BL31
-(`arch/arm/mach-zx279133/spl.c`),因此布局与 SPL 必须保持一致。
-
-> **boot0 头部补丁:** 构建时会改写 boot0 头部 `+0x14` 处的一个字
-> (`0x0000a000` → `0x00180000`),使其匹配 boot0 实际加载的 phase-2 窗口。若保持
-> 原值,bootrom 会拒绝该镜像(`code size bigger than 102KB! stop`)。详见
-> `boot0/README.md`。
-
----
-
-## 编译环境
-
-实测环境:
-
-- **操作系统:** Ubuntu 22.04 LTS(Jammy)。其他发行版只要工具链一致亦可。
-- **交叉工具链:** `aarch64-linux-gnu-gcc` — **GCC 11.4.0**
-  (`Ubuntu 11.4.0-1ubuntu1~22.04.3`),即 Ubuntu 自带交叉 GCC。
-- **其他工具:** GNU Make 4.3、Python 3.10、`dtc`(DTC 1.6.1)、git。
-
-安装依赖(Ubuntu/Debian):
-
-```sh
-sudo apt install gcc-aarch64-linux-gnu device-tree-compiler python3 make git u-boot-tools
-```
-
----
-
-## 构建
-
-```sh
-git submodule update --init      # 不要加 --recursive
-./build.sh                       # 生成 ./bootloader.bin
-```
-
-`build.sh` 先构建 BL31(来自 `ZX279133-TF-A`),再构建 U-Boot SPL + proper(来自
-`ZX279133-U-Boot`),最后组装出 `bootloader.bin`。可用环境变量覆盖:
-
-```sh
-CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
-```
-
-| 变量 | 默认 | 含义 |
+| 用户口 | PHY | 速率 |
 |---|---|---|
-| `CROSS_COMPILE` | `aarch64-linux-gnu-` | 交叉工具链前缀 |
-| `JOBS` | `nproc` | 并行任务数 |
-| `CLEAN=1` | 关 | 强制两棵树全新重建 |
+| 口 1 | 外置 RTL8221B/8226(**WAN**) | 2.5G |
+| 口 2 / 3 / 4 | 内置 GEPHY | 1000M |
 
-> **注意:** U-Boot 会嵌入构建时间戳,因此即使源码完全相同,每次重建
-> `bootloader.bin` 的 SHA-256 也会变化。这是正常现象。
+**插哪个口:** vendor U-Boot 只拉起了外置 2.5G PHY,所以**首次烧录必须插口 1
+(WAN)**。我们的 U-Boot 四个口全部拉起,`autoport` 自动选中已 link 的口(2.5G
+WAN 也作回退)——更新时任意口皆可。
 
----
+**电源 / 复位。** 12 V 适配器。复位键兼作 Web 恢复触发键:上电时按住,板子
+进入 Web 烧录器而不是启动。
 
-## 烧录
+### 首次烧录:从已有 U-Boot 走 TFTP
 
-### 写入 `bootloader.bin`(`boot` 分区)
+前提:板子能进入*某个* U-Boot(vendor 或我们的)。全空板只能用硬件编程器
+(见上表)。
 
-`bootloader.bin` 写入 SPI-NAND 的 `boot` 分区(offset `0x0`)。方式:
+1. **接线。** 串口板接控制台排座,网线接**口 1(WAN)**——vendor U-Boot 只
+   在这个口应答——然后上电,倒计时期间按任意键停止 autoboot。
+2. **电脑配静态 IP。** 给电脑连板子的网口配静态 IPv4:地址 **`192.168.1.2`**、
+   掩码 **`255.255.255.0`**(网关/DNS 可留空)。Ubuntu:设置 → 网络 → 有线 →
+   IPv4 → 手动;Windows:网卡属性 → IPv4。(若电脑**已经**通过别的网口——
+   比如 Wi-Fi——在 192.168.1.x 网段里,换一个网段,如 192.168.2.x,两边统一
+   使用。)
+3. **启动 TFTP 服务器。** 在解压后的发布目录里(放着 `bootloader.bin` 的那个
+   目录):
 
-1. **硬件 SPI-NAND 编程器**(开发/工厂):把 2 MiB 镜像写到 offset `0x0`。
-2. **Bootrom 串口恢复(XMODEM):** boot0 内置恢复 monitor,经 UART 以
-   XMODEM-CRC、115200 8N1 接收完整 2 MiB 镜像(主机端发送工具:
-   `tools/xmodem_send.py`)并直接从 DDR 运行——**不**回写 NAND。板测
-   (2026-12-14):触发条件在本板**不可达**——boot 模式 strap 寄存器
-   (`0x10e10170`)软件只读,擦除 boot 区域只会让 boot0 静默挂起而不进
-   monitor。接收协议已解码、发送工具已单元验证;留作 strap 引脚可达的
-   板型使用。
-3. **从已工作的 U-Boot 自烧:** 先 `tftpboot` 镜像,再 `mtd write boot <addr>`——
-   板子运行在 DDR 上,重写 NAND `boot` 分区是安全的。
-4. **Web 固件烧录器(`httpd`):** 烧入我们的 U-Boot 之后可用(板子还跑 vendor
-   固件时,首次烧录走方式 1 或 3——vendor U-Boot 没有 httpd),浏览器打开
-   `http://<板子IP>/`,选中 `boot` 分区上传 `bootloader.bin`——上传完成后板子
-   自动复位(无需串口控制台;见下节"Web 固件烧录器")。
+   ```sh
+   sudo python3 tftp_server_rfc7440.py
+   ```
 
-### 用 U-Boot + TFTP 更新 kernel / dtb / rootfs
+   它服务自身所在目录(零设置),监听 UDP 69,需 root。防火墙若弹提示,放行
+   (或放行 UDP 69)。
+4. **板子控制台拉取并写入**(示例为 vendor 提示符 `=>`;我们的 U-Boot 提示符
+   为 `ZX279133#`):
 
-这一步建立在已烧写的 bootloader 之上——板子已能进入 U-Boot 后才适用
-(串口控制台的更新路径;浏览器方式见下节"Web 固件烧录器"):
+   ```
+   => setenv ipaddr 192.168.1.1        # 板子,与电脑同网段
+   => setenv serverip 192.168.1.2      # 跑 TFTP 服务器的电脑
+   => ping 192.168.1.2                 # 可选的连通性检查
+   => tftpboot 0x88000000 bootloader.bin
+   => mtd erase boot
+   => mtd write boot 0x88000000
+   => reset
+   ```
 
-```sh
-# 1. 网络:板子 IP + TFTP 服务器 IP,然后选中已 link 的口
-ZX279133# setenv ipaddr 192.168.2.25
+   板子重定位后运行在 DDR 上,因此重写它所启动的 `boot` 分区是安全的。
+   `0x88000000` 是标准的空闲 DDR 暂存地址。
+5. **验证。** 复位后应看到我们的 banner(`U-Boot 2026.10-…`,停在 `ZX279133#`
+   提示符)。`boot` 分区内的 32 KiB NAND 环境槽位被写入擦除,板子自动使用
+   内建生产默认环境——无需任何配置。若 `kernel` 分区为空或损坏,启动流程随后
+   会落入 Web 恢复(`http://192.168.1.1/`)——这正是正常的下一步:通过它烧入
+   kernel/dtb/根文件系统(下一小节)。
+
+### 更新:Web 恢复(无需串口线)
+
+前提:我们的 U-Boot 已烧入(vendor 固件既没有 Web 恢复也没有复位键逻辑)。
+
+1. **电脑同网段**:静态 `192.168.1.2 / 255.255.255.0`(同上);网线接板子
+   **任意口**。
+2. **按住复位键给板子上电**(按住约 2 s)。板子进入恢复模式并在
+   `http://192.168.1.1/` 提供服务。
+3. **浏览器上传。** 打开 `http://192.168.1.1/`,选中分区行(烧 bootloader
+   即 `boot` 行),选择文件——**全量擦除**勾选框在选文件后自动勾上(重烧 UBI
+   分区必需;见"Web 固件烧录器"节)——然后上传。进度为板侧真实的接收+烧写
+   计数;最后一个选中分区完成后板子只复位一次。
+4. **kernel / dtb / 根文件系统**走同一页面(各自的行;可一次勾选多个分区)。
+
+内核启动*失败*的板子也会自动落入 Web 恢复(启动命令尾部的
+`|| autoport; httpd`),所以内核刷坏无需碰复位键也能恢复。
+
+### 更新 kernel / dtb / 根文件系统:串口 + TFTP
+
+控制台路径——TFTP 服务器同上;浏览器方式见 Web 恢复小节:
+
+```
+ZX279133# setenv ipaddr 192.168.2.25    # 调试网段;沿用 192.168.1.x 亦可
 ZX279133# setenv serverip 192.168.2.1
-ZX279133# autoport                       # 自动选中已 link 的 GE 口
+ZX279133# autoport                      # 自动选中已 link 的口
 
-# 2. 从 TFTP 服务器把镜像载入 DDR
-ZX279133# tftpboot 0x88000000 Image      # kernel(raw arm64 Image)
-
-# 3. 擦除 + 写入目标 MTD 分区
-ZX279133# mtd erase kernel
+ZX279133# tftpboot 0x88000000 Image     # kernel(raw arm64 Image)
+ZX279133# mtd erase kernel              # 先擦除:留下干净的 0xFF 尾部
 ZX279133# mtd write kernel 0x88000000
 ```
 
 `mtd` 语法:`mtd read|write|erase <name> <addr> [<off> [<size>]]`。分区名取自
-默认 `mtdparts`(见下)。大文件下载可开启 TFTP 窗口化以获得约 5–6 倍吞吐:
-`setenv tftpwindowsize 8`——需服务器支持 RFC 7440,本仓库的
-`tools/tftp_server_rfc7440.py` 即是。
+默认 `mtdparts`(见后面分区表)。务必**先擦后写**,让分区尾部保持 `0xFF`——
+这对 UBI 分区尤其重要:残留的旧块会让新镜像 attach 失败。大文件下载可开启
+TFTP 窗口化以获得约 5–6 倍吞吐:`setenv tftpwindowsize 8`——需服务器支持
+RFC 7440,本仓库(及发布 zip)的 `tftp_server_rfc7440.py` 即是。
 
-### Web 固件烧录器(`httpd`)
+### 全空板与 XMODEM 脚注
 
-U-Boot proper 内置一个极简 HTTP 服务器(`httpd` 命令,TCP 80),附带自包含的
-Web UI——**浏览器化烧录任意 MTD 分区**,无需串口控制台或主机工具:
+- **硬件 SPI-NAND 编程器**(开发/工厂):2 MiB 镜像写 offset `0x0`。
+- **Bootrom 串口恢复(XMODEM):** boot0 内置恢复 monitor,经 UART 以
+  XMODEM-CRC、115200 8N1 接收完整 2 MiB 镜像(主机端发送工具:
+  `tools/xmodem_send.py`)并直接从 DDR 运行——**不**回写 NAND。板测
+  (2026-12-14):触发条件在本板**不可达**——boot 模式 strap 寄存器
+  (`0x10e10170`)软件只读,擦除 boot 区域只会让 boot0 静默挂起而不进
+  monitor。接收协议已解码、发送工具已单元验证;留作 strap 引脚可达的板型使用。
+
+---
+
+## Web 固件烧录器(`httpd`)
+
+上文浏览器化烧录的参考说明。U-Boot proper 内置一个极简 HTTP 服务器
+(`httpd` 命令,TCP 80),附带自包含的 Web UI:
 
 - 打开 `http://<板子IP>/`——生产默认环境下板子为 `192.168.1.1`,同网段主机
   访问 `http://192.168.1.1/` 即可。
@@ -258,12 +245,111 @@ Web UI——**浏览器化烧录任意 MTD 分区**,无需串口控制台或主�
   紧邻末尾 BL31 槽位之前)。槽位是**擦除块对齐**的(0x20000):`saveenv` 从
   `0x1c0000` 擦一整块,而 `nand_erase_opts()` 拒绝任何非块对齐偏移——旧值
   `0x1d8000` 会导致 saveenv 报 "Attempt to erase non block-aligned data"
-  (板测实测)。烧写 `bootloader.bin` 后该槽位为擦除态,因此全新
-  烧录的板子自动使用**内建生产默认环境**(无需 `env default -a -f`)。
+  (板测实测)。烧写 `bootloader.bin` 后该槽位为擦除态,因此全新烧录的板子
+  自动使用**内建生产默认环境**(无需 `env default -a -f`)。
 - 启动决策树为**纯 env 逻辑**(无代码):上电时复位键**按住** → `recoverycmd`
   (Web 恢复:`autoport` + `httpd`,见烧录节);松开 → `normalcmd`,其尾部
   `|| autoport; httpd` 同时兜住**内核启动失败**(`booti` 对坏/缺失镜像返回
   非零)。恢复 `httpd` 上 Ctrl+C 结束启动流程回到提示符。
+
+---
+
+## 启动链与内存布局
+
+- **DDR:** 512 MiB,`0x80000000`–`0xA0000000`。
+- **boot0**(SoC bootrom 从 NAND offset 0 加载):初始化 PLL / CRPM / DDR3,把
+  窗口 `[0x20000 … 0x180000]` 载入 DDR `0x88000000` 并跳过去。
+- **U-Boot SPL**(运行于 `0x88000000`):从固定 NAND offset 读出 BL31 与 U-Boot
+  proper 载入 DDR,再交给 BL31。
+- **BL31**(ARM Trusted Firmware,运行于 **EL3**,载入 `0x9ff70000`):最小化
+  EL3 monitor,提供 **PSCI**(SMP `cpu_on`/`cpu_off`、`system_reset`/`system_off`)
+  与 **GICv3** 初始化。其 DDR 窗口与 Linux 内核的 `secmon_reserved`
+  (`buffer@9ff70000 +0x90000`)对齐。
+- **U-Boot proper**(运行于 **EL2**,载入 `0x89000000`,**PIE** 镜像):完整命令
+  环境。
+
+---
+
+## `bootloader.bin` 布局(2 MiB SPI-NAND `boot` 分区)
+
+| NAND offset | 组件 | 槽位(上限) | 典型大小 | 载入 DDR |
+|---|---|---|---|---|
+| `0x00000` | boot0(first stage) | 128 KiB(固定) | 128 KiB | —(NAND 映射执行) |
+| `0x20000` | U-Boot SPL | 88 KiB | ~85.6 KiB | `0x88000000`(原地执行) |
+| `0x36000` | U-Boot proper | 1.54 MiB | ~670 KiB | `0x89000000`(PIE — 见下注) |
+| `0x1c0000` | NAND 环境 | 32 KiB(固定,擦除块对齐) | — | —(U-Boot 读写) |
+| `0x1e0000` | BL31(TF-A) | 128 KiB | ~32 KiB | `0x9ff70000`(原地执行,EL3) |
+
+> **U-Boot proper 会自行重定位。** `0x89000000` 只是临时载入地址(与 `0x88000000`
+> 处的 SPL 错开 16 MiB)。proper 是 PIE 镜像:运行时会把自己重定位到 DDR 末尾
+> (`relocaddr ≈ 0x9fe9e000`,板测 `bdinfo` 实测),紧贴 BL31 窗口
+> (`0x9ff70000`–`0xA0000000`)之下。所以 **DDR 末尾 = U-Boot proper + BL31**;
+> kernel 启动后 BL31 被保留(kernel 的 `secmon_reserved`),U-Boot 的旧空间释放给 kernel。
+
+SPL 按固定 offset `0x36000`/`0x1e0000` 读取 proper/BL31
+(`arch/arm/mach-zx279133/spl.c`),因此布局与 SPL 必须保持一致。
+
+> **boot0 头部补丁:** 构建时会改写 boot0 头部 `+0x14` 处的一个字
+> (`0x0000a000` → `0x00180000`),使其匹配 boot0 实际加载的 phase-2 窗口。若保持
+> 原值,bootrom 会拒绝该镜像(`code size bigger than 102KB! stop`)。详见
+> `boot0/README.md`。
+
+---
+
+## 构建
+
+### 编译环境
+
+实测环境:
+
+- **操作系统:** Ubuntu 22.04 LTS(Jammy)。其他发行版只要工具链一致亦可。
+- **交叉工具链:** `aarch64-linux-gnu-gcc` — **GCC 11.4.0**
+  (`Ubuntu 11.4.0-1ubuntu1~22.04.3`),即 Ubuntu 自带交叉 GCC。
+- **其他工具:** GNU Make 4.3、Python 3.10、`dtc`(DTC 1.6.1)、git。
+
+安装依赖(Ubuntu/Debian):
+
+```sh
+sudo apt install gcc-aarch64-linux-gnu device-tree-compiler python3 make git u-boot-tools
+```
+
+### 构建步骤
+
+```sh
+git submodule update --init      # 不要加 --recursive
+./build.sh                       # 生成 ./bootloader.bin
+```
+
+`build.sh` 先构建 BL31(来自 `ZX279133-TF-A`),再构建 U-Boot SPL + proper(来自
+`ZX279133-U-Boot`),最后组装出 `bootloader.bin`。可用环境变量覆盖:
+
+```sh
+CROSS_COMPILE=aarch64-linux-gnu- JOBS=12 CLEAN=1 ./build.sh out.bin
+```
+
+| 变量 | 默认 | 含义 |
+|---|---|---|
+| `CROSS_COMPILE` | `aarch64-linux-gnu-` | 交叉工具链前缀 |
+| `JOBS` | `nproc` | 并行任务数 |
+| `CLEAN=1` | 关 | 强制两棵树全新重建 |
+
+> **注意:** U-Boot 会嵌入构建时间戳,因此即使源码完全相同,每次重建
+> `bootloader.bin` 的 SHA-256 也会变化。这是正常现象。
+
+---
+
+## 仓库结构
+
+| 路径 | 内容 |
+|---|---|
+| `boot0/` | 预编译的 first-stage 预加载器(`boot0.bin`)+ 来源说明 README |
+| `ZX279133-U-Boot/` | **子模块** — U-Boot 2026.10 板级层(SPL + proper) |
+| `ZX279133-TF-A/` | **子模块** — ARM Trusted Firmware v2.16.0 + ZX279133 EL3 平台 |
+| `build.sh` | 一键构建 → `bootloader.bin` |
+| `tools/assemble_image.py` | 把各组件拼接成 2 MiB 镜像 |
+| `tools/tftp_server_rfc7440.py` | 支持 RFC 7440 窗口化的 TFTP 服务器(加速 `tftpboot`) |
+| `tools/xmodem_send.py` | bootrom 串口恢复(XMODEM)的主机端发送工具 |
+| `images/` | README 图片(串口排座照片) |
 
 ---
 
@@ -274,7 +360,7 @@ Web UI——**浏览器化烧录任意 MTD 分区**,无需串口控制台或主�
 - 3× 内置 **1000BASE-X GEPHY**(SGMII;用户口 2/3/4),走 MDIO0。
 - 1× 外置 **2.5G WAN**(RTL8221B/8226,经内部 uni-serdes 的 2.5GBASE-X;用户口
   1),走 MDIO1。
-- `autoport` — 自动选中已 link 的 GE 口。
+- `autoport` — 自动选中已 link 的口(GE 优先,2.5G WAN 回退)。
 - `tftpboot`(支持 RFC 7440 窗口化)、`ping`、`dhcp`、`mii`、`mdio`。
 - `httpd` — 极简 HTTP 服务器 + 内建 Web UI,浏览器化固件烧录(见烧录节)。
 
